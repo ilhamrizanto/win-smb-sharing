@@ -242,7 +242,7 @@ function Set-DedicatedShareAccount {
         Write-Host "  [OK] Akun lokal '$Username' diperbarui & diaktifkan." -ForegroundColor Green
     } else {
         New-LocalUser -Name $Username -Password $Password -FullName "SMB Sharing Account" `
-            -Description "Dedicated local account for network SMB file/printer sharing" `
+            -Description "Dedicated SMB file/printer sharing account" `
             -PasswordNeverExpires -UserMayNotChangePassword | Out-Null
         Add-LocalGroupMember -Group "Users" -Member $Username -ErrorAction SilentlyContinue
         Write-Host "  [OK] Akun lokal '$Username' berhasil dibuat (grup Users)." -ForegroundColor Green
