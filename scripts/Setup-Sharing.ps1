@@ -760,6 +760,62 @@ function Add-AdditionalShareAccount {
     } | Format-Table -AutoSize
 }
 
+function Remove-ShareAccount {
+    Write-Host "`n=== Hapus / Cabut Akun Sharing ===" -ForegroundColor Red
+    $protected = @("Administrator", "Guest", "DefaultAccount", "WDAGUtilityAccount", $env:USERNAME)
+    $candidates = @(Get-LocalUser | Where-Object { $protected -notcontains $_.Name } | Sort-Object Name)
+
+    if ($candidates.Count -eq 0) {
+        Write-Warning "Tidak ada akun lokal tambahan yang bisa dihapus (akun utama & akun bawaan Windows dilindungi)."
+        return
+    }
+
+    Write-Host "Daftar akun lokal tambahan pada PC ini:" -ForegroundColor Cyan
+    for ($i = 0; $i -lt $candidates.Count; $i++) {
+        $u = $candidates[$i]
+        $state = if ($u.Enabled) { "Aktif" } else { "Nonaktif" }
+        Write-Host ("  [{0}] {1,-20} | Status: {2,-8} | {3}" -f ($i + 1), $u.Name, $state, $u.Description) -ForegroundColor White
+    }
+    Write-Host "  [0] Batal`n"
+
+    $sel = Read-Host "Pilih nomor akun yang ingin DIHAPUS permanen"
+    $idx = 0
+    if (-not [int]::TryParse($sel.Trim(), [ref]$idx) -or $idx -lt 1 -or $idx -gt $candidates.Count) { return }
+
+    $targetUser = $candidates[$idx - 1].Name
+    $confirm = Read-Host "Yakin hapus akun '$targetUser' beserta seluruh izin share-nya? [y/N]"
+    if ($confirm -notmatch "^[Yy]") {
+        Write-Host "Dibatalkan." -ForegroundColor Gray
+        return
+    }
+
+    Get-SmbShare | Where-Object { $_.Name -like "Drive*" } | ForEach-Object {
+        Revoke-SmbShareAccess -Name $_.Name -AccountName $targetUser -Force -ErrorAction SilentlyContinue | Out-Null
+    }
+    Get-Volume | Where-Object { $_.DriveType -eq 'Fixed' -and $_.DriveLetter } | ForEach-Object {
+        $p = "$($_.DriveLetter):\"
+        Invoke-QuietNative { icacls $p /remove $targetUser /Q }
+    }
+    Remove-LocalUser -Name $targetUser
+    Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name $targetUser -ErrorAction SilentlyContinue
+
+    Write-Host "[OK] Akun '$targetUser' telah dihapus permanen dan seluruh izin share-nya dicabut." -ForegroundColor Green
+}
+
+function Manage-ShareAccounts {
+    Write-Host "`n=== Kelola Akun Tambahan (Role-Based Access) ===" -ForegroundColor Cyan
+    Write-Host "  [1] Tambah / Perbarui Akun Tambahan (misal: Read-Only di samping Full Access)"
+    Write-Host "  [2] Hapus / Cabut Akun Sharing Tambahan"
+    Write-Host "  [0] Batal kembali ke menu`n"
+
+    $sub = Read-Host "Pilih tindakan [0-2]"
+    switch ($sub.Trim()) {
+        "1" { Add-AdditionalShareAccount }
+        "2" { Remove-ShareAccount }
+        default { return }
+    }
+}
+
 function Show-Status {
     Write-Host "`n=== Active Drive Shares ===" -ForegroundColor Cyan
     $shares = @(Get-SmbShare | Where-Object { $_.Name -like "Drive*" })
@@ -811,7 +867,7 @@ while ($true) {
     Write-Host "  [7] Kill Switch: Matikan Semua Sharing di PC Ini"
     Write-Host "  [8] Bersihkan Cache Koneksi SMB & Kredensial Lama"
     Write-Host "  [9]  Cek Status Share, Printer, Auth Mode & Firewall"
-    Write-Host "  [10] Tambah Akun Tambahan (Role-Based: misal Read-Only di samping Full Access)"
+    Write-Host "  [10] Kelola Akun Tambahan (Tambah Role-Based / Hapus Akun Sharing)"
     Write-Host "  [0]  Keluar`n"
 
     $choice = Read-Host "Masukkan angka pilihan [0-10]"
@@ -826,7 +882,7 @@ while ($true) {
             "7"  { Disable-AllSharing; Pause }
             "8"  { Clear-SmbCache; Pause }
             "9"  { Show-Status; Pause }
-            "10" { Add-AdditionalShareAccount; Pause }
+            "10" { Manage-ShareAccounts; Pause }
             "0"  { exit 0 }
             default { Write-Host "Pilihan tidak valid." -ForegroundColor Red; Start-Sleep -Seconds 1 }
         }

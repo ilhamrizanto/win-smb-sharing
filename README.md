@@ -46,7 +46,7 @@ win-smb-sharing/
    - **`[6]` Blacklist Folder:** Memblokir/membuka folder rahasia tertentu dari akses jaringan.
    - **`[7]` Kill Switch:** Mencabut seluruh share file & printer dan menutup Firewall SMB.
    - **`[8]` & `[9]` Pemeliharaan:** Bersihkan cache koneksi (`net use /delete`, DNS, NetBIOS, `cmdkey`) dan inspeksi status aktif.
-   - **`[10]` Tambah Akun Tambahan (*Role-Based Access*):** Menambahkan akun lokal kedua dengan hak akses berbeda pada share yang sudah aktif (contoh: akun utama `Full Access` untuk PC pribadi, akun tambahan `Read-Only` untuk dibagikan ke rekan jaringan bersama).
+   - **`[10]` Kelola Akun Tambahan (*Role-Based Access*):** Menambahkan akun lokal kedua dengan hak akses berbeda pada share aktif (misal `Read-Only` di samping `Full Access`), atau menghapus/mencabut akun sharing tambahan yang tidak lagi diperlukan.
 
 ---
 
