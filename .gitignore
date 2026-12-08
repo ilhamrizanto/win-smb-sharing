@@ -1,0 +1,13 @@
+# Windows temporary & OS files
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.tmp
+*.log
+*.bak
+*.sdb
+*.cfg
+
+# IDE & Editor
+.vscode/
+.idea/
