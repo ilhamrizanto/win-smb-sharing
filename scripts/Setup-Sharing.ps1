@@ -77,6 +77,27 @@ function Show-Header {
 # Interactive Selection Prompts
 # ==============================================================================
 
+function Resolve-MultiIndexSelection {
+    param(
+        [string]$RawInput,
+        [array]$Items
+    )
+    $seen = @{}
+    $selected = @()
+    foreach ($token in ($RawInput -split ",")) {
+        $idx = 0
+        if ([int]::TryParse($token.Trim(), [ref]$idx) -and $idx -ge 1 -and $idx -le $Items.Count) {
+            if (-not $seen.ContainsKey($idx)) {
+                $seen[$idx] = $true
+                $selected += $Items[$idx - 1]
+            }
+        } else {
+            Write-Warning "Nomor '$token' tidak valid dan diabaikan."
+        }
+    }
+    return $selected
+}
+
 function Select-TargetInterfaces {
     $nets = Get-ActiveNetworkList
     if ($nets.Count -eq 0) {
@@ -97,21 +118,12 @@ function Select-TargetInterfaces {
     $raw = Read-Host "Pilih nomor interface (pisahkan koma jika >1, misal: 1 atau 1,2)"
     if ([string]::IsNullOrWhiteSpace($raw) -or $raw.Trim() -eq "0") { return $null }
 
-    $selected = @()
-    foreach ($token in ($raw -split ",")) {
-        $idx = 0
-        if ([int]::TryParse($token.Trim(), [ref]$idx) -and $idx -ge 1 -and $idx -le $nets.Count) {
-            $selected += $nets[$idx - 1]
-        } else {
-            Write-Warning "Nomor '$token' tidak valid dan diabaikan."
-        }
-    }
-
+    $selected = @(Resolve-MultiIndexSelection -RawInput $raw -Items $nets)
     if ($selected.Count -eq 0) {
         Write-Host "[BATAL] Tidak ada interface valid yang dipilih." -ForegroundColor Red
         return $null
     }
-    return @($selected | Select-Object -Unique)
+    return $selected
 }
 
 function Select-AuthPolicy {
@@ -199,16 +211,7 @@ function Select-TargetDrives {
     if ([string]::IsNullOrWhiteSpace($raw) -or $raw.Trim() -eq "0") { return @() }
     if ($raw.Trim() -match "^[Aa]$") { return $drives }
 
-    $selected = @()
-    foreach ($token in ($raw -split ",")) {
-        $idx = 0
-        if ([int]::TryParse($token.Trim(), [ref]$idx) -and $idx -ge 1 -and $idx -le $drives.Count) {
-            $selected += $drives[$idx - 1]
-        } else {
-            Write-Warning "Nomor drive '$token' tidak valid dan diabaikan."
-        }
-    }
-    return @($selected | Select-Object -Unique)
+    return @(Resolve-MultiIndexSelection -RawInput $raw -Items $drives)
 }
 
 # ==============================================================================
