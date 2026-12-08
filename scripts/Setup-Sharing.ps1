@@ -237,7 +237,7 @@ function Set-DedicatedShareAccount {
 
     $existing = Get-LocalUser -Name $Username -ErrorAction SilentlyContinue
     if ($existing) {
-        Set-LocalUser -Name $Username -Password $Password -PasswordNeverExpires $true -UserMayNotChangePassword $true
+        Set-LocalUser -Name $Username -Password $Password -PasswordNeverExpires $true -UserMayChangePassword $false
         Enable-LocalUser -Name $Username
         Write-Host "  [OK] Akun lokal '$Username' diperbarui & diaktifkan." -ForegroundColor Green
     } else {
