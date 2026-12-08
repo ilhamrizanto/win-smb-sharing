@@ -816,7 +816,7 @@ while ($true) {
 
     $choice = Read-Host "Masukkan angka pilihan [0-10]"
     try {
-        switch ($choice) {
+        switch ($choice.Trim()) {
             "1"  { Invoke-HostSetup; Pause }
             "2"  { Add-ThisPCNetworkShortcut; Pause }
             "3"  { Add-MappedNetworkDrive; Pause }
