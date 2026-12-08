@@ -684,6 +684,82 @@ function Clear-SmbCache {
     }
 }
 
+function Add-AdditionalShareAccount {
+    Write-Host "`n=== Tambah Akun Tambahan (Role-Based Access) pada Share Aktif ===" -ForegroundColor Cyan
+    Write-Host "  Info: Memungkinkan 1 share memiliki lebih dari 1 akun dengan hak akses berbeda." -ForegroundColor Gray
+    Write-Host "        Contoh: akun pribadi 'notec' tetap Full Access, sementara akun tambahan" -ForegroundColor Gray
+    Write-Host "        'OfficeRead' ditambahkan sebagai Read-Only pada drive yang sama.`n" -ForegroundColor Gray
+
+    $activeShares = @(Get-SmbShare | Where-Object { $_.Name -like "Drive*" } | Sort-Object Name)
+    if ($activeShares.Count -eq 0) {
+        Write-Warning "Belum ada share 'Drive*' yang aktif di PC ini. Jalankan menu [1] terlebih dahulu."
+        return
+    }
+
+    $inputUser = Read-Host "Nama akun lokal tambahan (misal: OfficeRead)"
+    if ([string]::IsNullOrWhiteSpace($inputUser)) { return }
+    $newUser = $inputUser.Trim()
+
+    $secPass1 = Read-Host "Masukkan Password untuk akun '$newUser'" -AsSecureString
+    $secPass2 = Read-Host "Konfirmasi Password untuk akun '$newUser'" -AsSecureString
+    $p1 = ConvertFrom-SecureToPlain $secPass1
+    $p2 = ConvertFrom-SecureToPlain $secPass2
+    if ([string]::IsNullOrEmpty($p1) -or $p1 -ne $p2) {
+        Write-Host "[GAGAL] Password kosong atau tidak cocok." -ForegroundColor Red
+        return
+    }
+
+    $accessLevel = Select-AccessLevel
+    $smbRight = if ($accessLevel -eq "FullAccess") { "Full" } else { "Read" }
+    $ntfsPerm = if ($accessLevel -eq "FullAccess") { "F" } else { "RX" }
+
+    Write-Host "`nPilih share aktif yang ingin diberikan akses kepada '$newUser':" -ForegroundColor Cyan
+    for ($i = 0; $i -lt $activeShares.Count; $i++) {
+        Write-Host ("  [{0}] {1,-10} ({2})" -f ($i + 1), $activeShares[$i].Name, $activeShares[$i].Path) -ForegroundColor White
+    }
+    Write-Host "  [A] Semua share aktif di atas"
+    Write-Host "  [0] Batal`n"
+
+    $raw = Read-Host "Pilih nomor share (misal: 1 atau 1,2, atau A/0)"
+    if ([string]::IsNullOrWhiteSpace($raw) -or $raw.Trim() -eq "0") { return }
+    $targetShares = if ($raw.Trim() -match "^[Aa]$") {
+        $activeShares
+    } else {
+        @(Resolve-MultiIndexSelection -RawInput $raw -Items $activeShares)
+    }
+    if ($targetShares.Count -eq 0) { return }
+
+    Set-DedicatedShareAccount -Username $newUser -Password $secPass1
+
+    $sysRoot = "$($env:SystemDrive)\"
+    foreach ($sh in $targetShares) {
+        Revoke-SmbShareAccess -Name $sh.Name -AccountName $newUser -Force -ErrorAction SilentlyContinue | Out-Null
+        Grant-SmbShareAccess -Name $sh.Name -AccountName $newUser -AccessRight $smbRight -Force | Out-Null
+        Invoke-QuietNative { icacls $sh.Path /grant "${newUser}:(OI)(CI)${ntfsPerm}" /Q }
+        Write-Host "  [OK] \\$env:COMPUTERNAME\$($sh.Name) ($($sh.Path)) -> $accessLevel ditambahkan untuk '$newUser'." -ForegroundColor Green
+
+        if ($sh.Path.TrimEnd('\').ToUpper() -eq $sysRoot.TrimEnd('\').ToUpper()) {
+            $userProfile = $env:USERPROFILE
+            if ($userProfile -and (Test-Path $userProfile)) {
+                Invoke-QuietNative { icacls $userProfile /grant "${newUser}:(OI)(CI)${ntfsPerm}" /Q }
+                foreach ($folder in @("Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music")) {
+                    $target = Join-Path $userProfile $folder
+                    if (Test-Path $target) {
+                        Invoke-QuietNative { icacls $target /grant "${newUser}:(OI)(CI)${ntfsPerm}" /T /C /Q }
+                    }
+                }
+                Write-Host "  [OK] Folder data User juga diberi izin $accessLevel untuk '$newUser'." -ForegroundColor DarkGreen
+            }
+        }
+    }
+
+    Write-Host "`n[SELESAI] Daftar izin share saat ini:" -ForegroundColor Yellow
+    $targetShares | ForEach-Object {
+        $acc = (Get-SmbShareAccess -Name $_.Name | ForEach-Object { "$($_.AccountName):$($_.AccessRight)" }) -join ", "
+        [PSCustomObject]@{ ShareName = $_.Name; Path = $_.Path; Permissions = $acc }
+    } | Format-Table -AutoSize
+}
+
 function Show-Status {
     Write-Host "`n=== Active Drive Shares ===" -ForegroundColor Cyan
     $shares = @(Get-SmbShare | Where-Object { $_.Name -like "Drive*" })
@@ -734,22 +810,24 @@ while ($true) {
     Write-Host "  [6] Kunci / Kecualikan Folder Sensitif (Blacklist ACL)"
     Write-Host "  [7] Kill Switch: Matikan Semua Sharing di PC Ini"
     Write-Host "  [8] Bersihkan Cache Koneksi SMB & Kredensial Lama"
-    Write-Host "  [9] Cek Status Share, Printer, Auth Mode & Firewall"
-    Write-Host "  [0] Keluar`n"
+    Write-Host "  [9]  Cek Status Share, Printer, Auth Mode & Firewall"
+    Write-Host "  [10] Tambah Akun Tambahan (Role-Based: misal Read-Only di samping Full Access)"
+    Write-Host "  [0]  Keluar`n"
 
-    $choice = Read-Host "Masukkan angka pilihan [0-9]"
+    $choice = Read-Host "Masukkan angka pilihan [0-10]"
     try {
         switch ($choice) {
-            "1" { Invoke-HostSetup; Pause }
-            "2" { Add-ThisPCNetworkShortcut; Pause }
-            "3" { Add-MappedNetworkDrive; Pause }
-            "4" { Invoke-ShareLocalPrinter; Pause }
-            "5" { Connect-RemotePrinter; Pause }
-            "6" { Manage-RestrictedFolders; Pause }
-            "7" { Disable-AllSharing; Pause }
-            "8" { Clear-SmbCache; Pause }
-            "9" { Show-Status; Pause }
-            "0" { exit 0 }
+            "1"  { Invoke-HostSetup; Pause }
+            "2"  { Add-ThisPCNetworkShortcut; Pause }
+            "3"  { Add-MappedNetworkDrive; Pause }
+            "4"  { Invoke-ShareLocalPrinter; Pause }
+            "5"  { Connect-RemotePrinter; Pause }
+            "6"  { Manage-RestrictedFolders; Pause }
+            "7"  { Disable-AllSharing; Pause }
+            "8"  { Clear-SmbCache; Pause }
+            "9"  { Show-Status; Pause }
+            "10" { Add-AdditionalShareAccount; Pause }
+            "0"  { exit 0 }
             default { Write-Host "Pilihan tidak valid." -ForegroundColor Red; Start-Sleep -Seconds 1 }
         }
     } catch {
