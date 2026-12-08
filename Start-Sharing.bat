@@ -9,3 +9,8 @@ if %errorlevel% neq 0 (
 )
 
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\Setup-Sharing.ps1"
+if %errorlevel% neq 0 (
+    echo.
+    echo [ERROR] Skrip berhenti dengan kode error %errorlevel%.
+    pause
+)

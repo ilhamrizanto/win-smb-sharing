@@ -12,7 +12,18 @@
     - Dukungan konektivitas klien via 'This PC' Network Shortcut maupun Map Network Drive (Z:, Y:, ...)
 #>
 
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Continue"
+
+function Invoke-QuietNative {
+    param([scriptblock]$Command)
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $Command 2>&1 | Out-Null
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
 
 # ==============================================================================
 # Helper Functions
@@ -299,8 +310,12 @@ function Invoke-HostSetup {
     Write-Host "`n[1/5] Mengatur Profil Private, Firewall per-Interface, & Network Discovery..." -ForegroundColor Cyan
     foreach ($t in $targets) {
         if ($t.NetworkCategory -ne "Private") {
-            Set-NetConnectionProfile -InterfaceIndex $t.InterfaceIndex -NetworkCategory Private
-            Write-Host "  [OK] '$($t.InterfaceAlias)' ($($t.NetworkName)) diubah menjadi Private." -ForegroundColor Green
+            try {
+                Set-NetConnectionProfile -InterfaceIndex $t.InterfaceIndex -NetworkCategory Private -ErrorAction Stop
+                Write-Host "  [OK] '$($t.InterfaceAlias)' ($($t.NetworkName)) diubah menjadi Private." -ForegroundColor Green
+            } catch {
+                Write-Warning "  [SKIP] '$($t.InterfaceAlias)' tidak dapat diubah ke Private: $($_.Exception.Message)"
+            }
         } else {
             Write-Host "  [OK] '$($t.InterfaceAlias)' ($($t.NetworkName)) sudah Private." -ForegroundColor Green
         }
@@ -308,11 +323,15 @@ function Invoke-HostSetup {
 
     foreach ($group in @("File and Printer Sharing", "Network Discovery")) {
         Get-NetFirewallRule -DisplayGroup $group -ErrorAction SilentlyContinue | ForEach-Object {
-            if ($_.Profile -match "Private") {
-                Set-NetFirewallRule -Name $_.Name -Enabled True -InterfaceAlias $selectedAliases
-            }
-            if ($_.Profile -match "Public") {
-                Disable-NetFirewallRule -Name $_.Name
+            try {
+                if ($_.Profile -match "Private") {
+                    Set-NetFirewallRule -Name $_.Name -Enabled True -InterfaceAlias $selectedAliases -ErrorAction Stop
+                }
+                if ($_.Profile -match "Public") {
+                    Disable-NetFirewallRule -Name $_.Name -ErrorAction Stop
+                }
+            } catch {
+                Write-Warning "  [SKIP] Rule Firewall '$($_.DisplayName)': $($_.Exception.Message)"
             }
         }
     }
@@ -375,14 +394,14 @@ function Invoke-HostSetup {
                 New-SmbShare -Name $shareName -Path $path -ReadAccess $principal | Out-Null
             }
             if ($auth.Mode -eq "Authenticated") {
-                icacls $path /remove Everyone /Q 2>&1 | Out-Null
+                Invoke-QuietNative { icacls $path /remove Everyone /Q }
             }
-            icacls $path /grant "${principal}:(OI)(CI)${ntfsPerm}" /Q | Out-Null
+            Invoke-QuietNative { icacls $path /grant "${principal}:(OI)(CI)${ntfsPerm}" /Q }
             Write-Host "  [SHARE] \\$env:COMPUTERNAME\$shareName ($path) -> $accessLevel untuk '$principal'." -ForegroundColor Green
         } else {
-            icacls $path /remove $principal /Q 2>&1 | Out-Null
+            Invoke-QuietNative { icacls $path /remove $principal /Q }
             if ($auth.Mode -eq "Authenticated") {
-                icacls $path /remove Everyone /Q 2>&1 | Out-Null
+                Invoke-QuietNative { icacls $path /remove Everyone /Q }
             }
             Write-Host "  [PRIVAT] Drive $path tidak dibagikan (share & izin dicabut)." -ForegroundColor DarkYellow
         }
@@ -395,21 +414,21 @@ function Invoke-HostSetup {
     if ($userProfile -and (Test-Path $userProfile)) {
         if ($selectedLetters -contains $sysLetter) {
             if ($auth.Mode -eq "Authenticated") {
-                icacls $userProfile /remove Everyone /Q 2>&1 | Out-Null
+                Invoke-QuietNative { icacls $userProfile /remove Everyone /Q }
             }
-            icacls $userProfile /grant "${principal}:(OI)(CI)${ntfsPerm}" /Q | Out-Null
+            Invoke-QuietNative { icacls $userProfile /grant "${principal}:(OI)(CI)${ntfsPerm}" /Q }
             foreach ($folder in @("Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music")) {
                 $target = Join-Path $userProfile $folder
                 if (Test-Path $target) {
                     if ($auth.Mode -eq "Authenticated") {
-                        icacls $target /remove Everyone /T /C /Q 2>&1 | Out-Null
+                        Invoke-QuietNative { icacls $target /remove Everyone /T /C /Q }
                     }
-                    icacls $target /grant "${principal}:(OI)(CI)${ntfsPerm}" /T /C /Q | Out-Null
+                    Invoke-QuietNative { icacls $target /grant "${principal}:(OI)(CI)${ntfsPerm}" /T /C /Q }
                     Write-Host "  [OK] $accessLevel dibuka: $folder" -ForegroundColor Green
                 }
             }
         } else {
-            icacls $userProfile /remove $principal /Q 2>&1 | Out-Null
+            Invoke-QuietNative { icacls $userProfile /remove $principal /Q }
             Write-Host "  [PRIVAT] Drive sistem (${sysLetter}:) tidak dipilih -> Folder data User tetap tertutup." -ForegroundColor DarkYellow
         }
     }
@@ -719,17 +738,23 @@ while ($true) {
     Write-Host "  [0] Keluar`n"
 
     $choice = Read-Host "Masukkan angka pilihan [0-9]"
-    switch ($choice) {
-        "1" { Invoke-HostSetup; Pause }
-        "2" { Add-ThisPCNetworkShortcut; Pause }
-        "3" { Add-MappedNetworkDrive; Pause }
-        "4" { Invoke-ShareLocalPrinter; Pause }
-        "5" { Connect-RemotePrinter; Pause }
-        "6" { Manage-RestrictedFolders; Pause }
-        "7" { Disable-AllSharing; Pause }
-        "8" { Clear-SmbCache; Pause }
-        "9" { Show-Status; Pause }
-        "0" { exit 0 }
-        default { Write-Host "Pilihan tidak valid." -ForegroundColor Red; Start-Sleep -Seconds 1 }
+    try {
+        switch ($choice) {
+            "1" { Invoke-HostSetup; Pause }
+            "2" { Add-ThisPCNetworkShortcut; Pause }
+            "3" { Add-MappedNetworkDrive; Pause }
+            "4" { Invoke-ShareLocalPrinter; Pause }
+            "5" { Connect-RemotePrinter; Pause }
+            "6" { Manage-RestrictedFolders; Pause }
+            "7" { Disable-AllSharing; Pause }
+            "8" { Clear-SmbCache; Pause }
+            "9" { Show-Status; Pause }
+            "0" { exit 0 }
+            default { Write-Host "Pilihan tidak valid." -ForegroundColor Red; Start-Sleep -Seconds 1 }
+        }
+    } catch {
+        Write-Host "`n[ERROR] Terjadi kendala: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host $_.InvocationInfo.PositionMessage -ForegroundColor DarkGray
+        Pause
     }
 }
