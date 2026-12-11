@@ -153,6 +153,11 @@ function Select-AuthPolicy {
             $inputUser = Read-Host "`nNama akun lokal khusus sharing (Tekan Enter untuk default: ShareUser)"
             $shareUser = if ([string]::IsNullOrWhiteSpace($inputUser)) { "ShareUser" } else { $inputUser.Trim() }
 
+            if ($shareUser -ieq $env:COMPUTERNAME) {
+                Write-Host "[GAGAL] Nama akun '$shareUser' tidak boleh sama dengan Nama PC ($env:COMPUTERNAME) karena bentrok di Windows." -ForegroundColor Red
+                return $null
+            }
+
             $secPass1 = Read-Host "Masukkan Password untuk akun '$shareUser'" -AsSecureString
             $secPass2 = Read-Host "Konfirmasi Password untuk akun '$shareUser'" -AsSecureString
             $p1 = ConvertFrom-SecureToPlain $secPass1
